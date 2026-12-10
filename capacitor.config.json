@@ -1,0 +1,9 @@
+{
+  "appId": "com.kurt27.yapay_zeka_gercek__9bcqaqs",
+  "appName": "Yapay Zeka Gerçek Zamanlı Nesne",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  }
+}

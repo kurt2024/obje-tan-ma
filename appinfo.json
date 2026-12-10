@@ -1,0 +1,9 @@
+{
+  "id": "com.kurt27.yapay_zeka_gercek__9bcqaqs",
+  "version": "1.0.0",
+  "vendor": "Kurt27 Studio",
+  "type": "web",
+  "main": "index.html",
+  "title": "Yapay Zeka Gerçek Zamanlı Nesne",
+  "icon": "icon.png"
+}
