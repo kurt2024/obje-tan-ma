@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Yapay Zeka Gerçek Zamanlı Nesne Tanıma ve Sesli Asistan</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- TensorFlow.js and COCO-SSD Model -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.11.0/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.2/dist/coco-ssd.min.js"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
+
+    <!-- Header Section -->
+    <header class="bg-slate-900 border-b border-slate-800 px-6 py-4 flex items-center justify-between shadow-lg">
+        <div class="flex items-center space-x-3">
+            <div class="bg-indigo-600 p-2.5 rounded-xl shadow-indigo-500/30 shadow-lg text-white">
+                <i class="fa-solid fa-eye text-xl"></i>
+            </div>
+            <div>
+                <h1 class="text-xl font-bold tracking-wide">AI Vision & Sesli Asistan</h1>
+                <p class="text-xs text-slate-400">Tarayıcı tabanlı gerçek zamanlı nesne tanıma (TensorFlow.js)</p>
+            </div>
+        </div>
+        <div class="flex items-center space-x-4">
+            <div id="status-badge" class="px-3 py-1.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center space-x-2">
+                <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                <span>Model Yükleniyor...</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Grid -->
+    <main class="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
+        
+        <!-- Left 2 Columns: Video Feed and Canvas Overlay -->
+        <div class="lg:col-span-2 flex flex-col space-y-4">
+            <div class="relative bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl flex items-center justify-center aspect-video">
+                <!-- Hidden Video Stream -->
+                <video id="webcam" autoplay playsinline muted class="absolute inset-0 w-full h-full object-cover -scale-x-100 hidden"></video>
+                <!-- Interactive Canvas Overlay -->
+                <canvas id="canvas" class="absolute inset-0 w-full h-full object-cover -scale-x-100"></canvas>
+                
+                <!-- Initial Overlay Loading State -->
+                <div id="loader-overlay" class="absolute inset-0 bg-slate-950/80 backdrop-blur-sm flex flex-col items-center justify-center space-y-3 z-10">
+                    <i class="fa-solid fa-circle-notch fa-spin text-4xl text-indigo-500"></i>
+                    <p class="text-sm font-medium text-slate-300">Yapay zeka modelleri yükleniyor ve kamera hazırlanıyor...</p>
+                </div>
+            </div>
+
+            <!-- Control Panel Bar -->
+            <div class="bg-slate-900 border border-slate-800 p-4 rounded-2xl flex flex-wrap items-center justify-between gap-4">
+                <div class="flex items-center space-x-3">
+                    <!-- Speech Toggle Button -->
+                    <button id="speech-toggle" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-sm transition-all shadow-lg shadow-indigo-600/30 flex items-center space-x-2">
+                        <i id="speech-icon" class="fa-solid fa-volume-high"></i>
+                        <span id="speech-text">Sesli Bildirim: Açık</span>
+                    </button>
+                    <!-- Camera Toggle Button -->
+                    <button id="cam-toggle" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-sm transition-all border border-slate-700 flex items-center space-x-2">
+                        <i class="fa-solid fa-camera-rotate"></i>
+                        <span>Kamerayı Değiştir</span>
+                    </button>
+                </div>
+                <div class="text-xs text-slate-400 flex items-center space-x-2">
+                    <i class="fa-solid fa-shield-halved text-emerald-400"></i>
+                    <span>Tüm işlemler tarayıcınızda (istemci tarafında) çalışır.</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Column: Live Detections Dashboard Sidebar -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col h-[600px] lg:h-auto shadow-xl">
+            <div class="flex items-center justify-between pb-4 border-b border-slate-800">
+                <h2 class="font-semibold text-base text-slate-200 flex items-center space-x-2">
+                    <i class="fa-solid fa-list-check text-indigo-400"></i>
+                    <span>Tespit Edilen Nesneler</span>
+                </h2>
+                <span id="detection-count" class="bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 text-xs px-2.5 py-1 rounded-lg font-bold">0 Nesne</span>
+            </div>
+
+            <!-- Detection List Container -->
+            <div id="detection-list" class="flex-1 overflow-y-auto py-4 space-y-3 pr-1">
+                <div class="text-center text-slate-500 py-12 text-sm">
+                    <i class="fa-solid fa-magnifying-glass text-2xl mb-2 opacity-50"></i>
+                    <p>Görüş alanında nesne aranıyor...</p>
+                </div>
+            </div>
+
+            <!-- Speech History Footer inside Sidebar -->
+            <div class="pt-4 border-t border-slate-800 text-xs text-slate-400 flex flex-col space-y-1">
+                <span class="font-medium text-slate-300">Son Seslendirilen:</span>
+                <span id="last-spoken-display" class="italic text-indigo-300 truncate">Henüz seslendirme yapılmadı.</span>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Client-side Logic Script -->
+    <script>
+        let video = document.getElementById('webcam');
+        let canvas = document.getElementById('canvas');
+        let ctx = canvas.getContext('2d');
+        let model = null;
+        let isDetecting = false;
+        let speechEnabled = true;
+        let lastSpokenText = "";
+        let lastSpokenTime = 0;
+        let currentFacingMode = 'user'; // 'user' or 'environment'
+        let currentStream = null;
+
+        // Türkçe çeviri sözlüğü (COCO dataset sınıfları için)
+        const trLabels = {
+            "person": "İnsan",
+            "bicycle": "Bisiklet",
+            "car": "Araba",
+            "motorcycle": "Motosiklet",
+            "airplane": "Uçak",
+            "bus": "Otobüs",
+            "train": "Tren",
+            "truck": "Kamyon",
+            "boat": "Tekne",
+            "traffic light": "Trafik Lambası",
+            "fire hydrant": "İtfaiye Musluğu",
+            "stop sign": "Dur Levhası",
+            "parking meter": "Park Metre",
+            "bench": "Bank",
+            "bird": "Kuş",
+            "cat": "Kedi",
+            "dog": "Köpek",
+            "horse": "At",
+            "sheep": "Koyun",
+            "cow": "İnek",
+            "elephant": "Fil",
+            "bear": "Ayı",
+            "zebra": "Zebra",
+            "giraffe": "Zürafa",
+            "backpack": "Sırt Çantası",
+            "umbrella": "Şemsiye",
+            "handbag": "El Çantası",
+            "tie": "Kravat",
+            "suitcase": "Valiz",
+            "frisbee": "Frisbee",
+            "skis": "Kayak",
+            "snowboard": "Snowboard",
+            "sports ball": "Top",
+            "kite": "Uçurtma",
+            "baseball bat": "Beyzbol Sopası",
+            "baseball glove": "Beyzbol Eldiveni",
+            "skateboard": "Kaykay",
+            "surfboard": "Sörf Tahtası",
+            "tennis racket": "Tenis Raketi",
+            "bottle": "Şişe",
+            "wine glass": "Şarap Kadehi",
+            "cup": "Fincan / Bardak",
+            "fork": "Çatal",
+            "knife": "Bıçak",
+            "spoon": "Kaşık",
+            "bowl": "Kase",
+            "banana": "Muz",
+            "apple": "Elma",
+            "sandwich": "Sandviç",
+            "orange": "Portakal",
+            "broccoli": "Brokoli",
+            "carrot": "Havuç",
+            "hot dog": "Sosisli",
+            "pizza": "Pizza",
+            "donut": "Donut",
+            "cake": "Kek",
+            "chair": "Sandalye",
+            "couch": "Koltuk",
+            "potted plant": "Saksı Bitkisi",
+            "bed": "Yatak",
+            "dining table": "Yemek Masası",
+            "toilet": "Tuvalet",
+            "tv": "Televizyon",
+            "laptop": "Dizüstü Bilgisayar",
+            "mouse": "Fare",
+            "remote": "Uzaktan Kumanda",
+            "keyboard": "Klavye",
+            "cell phone": "Cep Telefonu",
+            "microwave": "Mikrodalga",
+            "oven": "Fırın",
+            "toaster": "Tost Makinesi",
+            "sink": "Lavabo",
+            "refrigerator": "Buzdolabı",
+            "book": "Kitap",
+            "clock": "Saat",
+            "vase": "Vazo",
+            "scissors": "Makas",
+            "teddy bear": "Oyuncak Ayı",
+            "hair drier": "Saç Kurutma Makinesi",
+            "toothbrush": "Diş Fırçası"
+        };
+
+        // Initialize Web Speech API
+        function speakText(text) {
+            if (!speechEnabled) return;
+            let now = Date.now();
+            // Cooldown: same text shouldn't repeat within 3.5 seconds
+            if (text === lastSpokenText && (now - lastSpokenTime < 3500)) return;
+
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel(); // Stop ongoing speech
+                let utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = 'tr-TR';
+                utterance.rate = 1.0;
+                window.speechSynthesis.speak(utterance);
+
+                lastSpokenText = text;
+                lastSpokenTime = now;
+
+                document.getElementById('last-spoken-display').innerText = text;
+            }
+        }
+
+        // Setup Webcam Stream
+        async function setupCamera() {
+            if (currentStream) {
+                currentStream.getTracks().forEach(track => track.stop());
+            }
+            try {
+                const constraints = {
+                    video: { facingMode: currentFacingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
+                    audio: false
+                };
+                currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+                video.srcObject = currentStream;
+                return new Promise((resolve) => {
+                    video.onloadedmetadata = () => {
+                        resolve(video);
+                    };
+                });
+            } catch (err) {
+                console.error("Kamera erişim hatası:", err);
+                alert("Kamera erişimi sağlanamadı. Lütfen tarayıcı izinlerini kontrol edin.");
+            }
+        }
+
+        // Load COCO-SSD Model
+        async function loadModelAndStart() {
+            try {
+                document.getElementById('status-badge').innerHTML = `
+                    <span class="w-2 h-2 rounded-full bg-indigo-400 animate-pulse"></span>
+                    <span>Model Yükleniyor...</span>
+                `;
+                
+                model = await cocoSsd.load();
+                await setupCamera();
+                video.play();
+
+                // Hide loader
+                document.getElementById('loader-overlay').classList.add('hidden');
+                document.getElementById('status-badge').className = "px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center space-x-2";
+                document.getElementById('status-badge').innerHTML = `
+                    <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                    <span>Sistem Aktif</span>
+                `;
+
+                // Start detection loop
+                detectFrame();
+            } catch (err) {
+                console.error("Başlatma hatası:", err);
+                document.getElementById('status-badge').className = "px-3 py-1.5 rounded-full text-xs font-medium bg-rose-500/10 text-rose-400 border border-rose-500/20 flex items-center space-x-2";
+                document.getElementById('status-badge').innerHTML = `
+                    <span class="w-2 h-2 rounded-full bg-rose-400"></span>
+                    <span>Hata Oluştu</span>
+                `;
+            }
+        }
+
+        // Real-time Detection Loop
+        async function detectFrame() {
+            if (!model) return;
+
+            // Resize canvas to match video dimensions
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+
+            // Run detection
+            const predictions = await model.detect(video);
+
+            // Clear canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            let listContainer = document.getElementById('detection-list');
+            let htmlContent = "";
+
+            if (predictions.length > 0) {
+                document.getElementById('detection-count').innerText = `${predictions.length} Nesne`;
+                
+                // Speak the primary/highest confidence object
+                let primaryObj = predictions[0];
+                let translatedName = trLabels[primaryObj.class] || primaryObj.class;
+                speakText(translatedName);
+
+                predictions.forEach((prediction, index) => {
+                    let [x, y, width, height] = prediction.bbox;
+                    let confidence = Math.round(prediction.score * 100);
+                    let label = trLabels[prediction.class] || prediction.class;
+
+                    // Draw Bounding Box
+                    ctx.strokeStyle = '#6366f1';
+                    ctx.lineWidth = 3;
+                    ctx.strokeRect(x, y, width, height);
+
+                    // Draw Label Background
+                    ctx.fillStyle = '#6366f1';
+                    let textWidth = ctx.measureText(`${label} (${confidence}%)`).width;
+                    ctx.fillRect(x, y > 25 ? y - 25 : 0, textWidth + 16, 25);
+
+                    // Draw Label Text
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = '14px Inter, sans-serif';
+                    ctx.fillText(`${label} (${confidence}%)`, x + 8, y > 25 ? y - 7 : 18);
+
+                    // Build Sidebar Item
+                    htmlContent += `
+                        <div class="bg-slate-950/50 border border-slate-800/80 p-3 rounded-xl flex items-center justify-between">
+                            <div class="flex items-center space-x-3">
+                                <div class="w-8 h-8 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center font-bold text-xs">
+                                    ${index + 1}
+                                </div>
+                                <div>
+                                    <h4 class="text-sm font-semibold text-slate-200">${label}</h4>
+                                    <p class="text-xs text-slate-500">Güvenilirlik: %${confidence}</p>
+                                </div>
+                            </div>
+                            <span class="text-xs px-2.5 py-1 rounded-md bg-emerald-500/10 text-emerald-400 font-medium">Algılandı</span>
+                        </div>
+                    `;
+                });
+                listContainer.innerHTML = htmlContent;
+            } else {
+                document.getElementById('detection-count').innerText = `0 Nesne`;
+                listContainer.innerHTML = `
+                    <div class="text-center text-slate-500 py-12 text-sm">
+                        <i class="fa-solid fa-magnifying-glass text-2xl mb-2 opacity-50"></i>
+                        <p>Görüş alanında nesne aranıyor...</p>
+                    </div>
+                `;
+            }
+
+            // Loop next frame
+            requestAnimationFrame(detectFrame);
+        }
+
+        // Event Listeners for UI Controls
+        document.getElementById('speech-toggle').addEventListener('click', () => {
+            speechEnabled = !speechEnabled;
+            let icon = document.getElementById('speech-icon');
+            let text = document.getElementById('speech-text');
+            if (speechEnabled) {
+                icon.className = "fa-solid fa-volume-high";
+                text.innerText = "Sesli Bildirim: Açık";
+            } else {
+                icon.className = "fa-solid fa-volume-xmark";
+                text.innerText = "Sesli Bildirim: Kapalı";
+                window.speechSynthesis.cancel();
+            }
+        });
+
+        document.getElementById('cam-toggle').addEventListener('click', async () => {
+            currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
+            await setupCamera();
+        });
+
+        // Run application on load
+        window.addEventListener('load', () => {
+            loadModelAndStart();
+        });
+    </script>
+
+<script>
+(function(){
+  if (window.__kurt27NativeBridgeInstalled) return;
+  window.__kurt27NativeBridgeInstalled = true;
+  function isNativeAndroid() {
+    return !!(window.Capacitor && (window.Capacitor.isNativePlatform ? window.Capacitor.isNativePlatform() : window.Capacitor.platform === 'android'));
+  }
+  async function blobOrUrlToBase64(url) {
+    if (url.startsWith('data:')) {
+      const idx = url.indexOf(',');
+      return idx !== -1 ? url.slice(idx + 1) : '';
+    }
+    const res = await fetch(url);
+    const blob = await res.blob();
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const r = String(reader.result || '');
+        const comma = r.indexOf(',');
+        resolve(comma !== -1 ? r.slice(comma + 1) : r);
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  }
+  async function saveAndShareNative(url, filename) {
+    const plugins = window.Capacitor && window.Capacitor.Plugins ? window.Capacitor.Plugins : {};
+    const Filesystem = plugins.Filesystem;
+    const Share = plugins.Share;
+    if (!Filesystem) return false;
+    try {
+      const safeName = (filename || ('cikti_' + Date.now() + '.pdf')).replace(/[^a-zA-Z0-9._-]/g, '_');
+      const base64Data = await blobOrUrlToBase64(url);
+      const writeRes = await Filesystem.writeFile({
+        path: safeName,
+        data: base64Data,
+        directory: 'CACHE'
+      });
+      if (Share && Share.share) {
+        await Share.share({
+          title: safeName,
+          text: safeName,
+          url: writeRes.uri,
+          dialogTitle: 'Dosyayı Kaydet veya Paylaş'
+        });
+      }
+      return true;
+    } catch (err) {
+      console.error('Kurt27 Native Dosya Köprüsü Hatası:', err);
+      return false;
+    }
+  }
+  document.addEventListener('click', function(e) {
+    if (!isNativeAndroid()) return;
+    const a = e.target && e.target.closest ? e.target.closest('a[download]') : null;
+    if (!a) return;
+    const href = a.getAttribute('href') || a.href || '';
+    if (href.startsWith('blob:') || href.startsWith('data:')) {
+      e.preventDefault();
+      e.stopPropagation();
+      saveAndShareNative(href, a.getAttribute('download') || 'dosya');
+    }
+  }, true);
+  const origAnchorClick = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function() {
+    if (isNativeAndroid() && (this.hasAttribute('download') || (this.href && (this.href.startsWith('blob:') || this.href.startsWith('data:'))))) {
+      const href = this.href || this.getAttribute('href') || '';
+      if (href.startsWith('blob:') || href.startsWith('data:')) {
+        saveAndShareNative(href, this.getAttribute('download') || 'kurt27_cikti');
+        return;
+      }
+    }
+    return origAnchorClick.apply(this, arguments);
+  };
+  const origWinOpen = window.open;
+  window.open = function(url) {
+    if (isNativeAndroid() && typeof url === 'string' && (url.startsWith('blob:') || url.startsWith('data:'))) {
+      saveAndShareNative(url, 'kurt27_belge.pdf');
+      return null;
+    }
+    return origWinOpen.apply(this, arguments);
+  };
+})();
+</script>
+</body>
+</html>
